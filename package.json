@@ -1,0 +1,31 @@
+{
+  "name": "@gunesis-game/gunesis-shard-manager",
+  "version": "0.1.0",
+  "dependencies": {
+    "@gunesis-game/gcc": "16.2.0-1"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "try": "node node_modules/.pnpm-config/@gunesis-game/pnpm-plugin-gunesis-infra/cf-infra-app/pnpmfile.mjs"
+  },
+  "cfInfra": {
+    "pathUrl": "https://app.invalid/",
+    "contract": "0.14.1"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=26 <27",
+    "pnpm": ">=12 <13"
+  },
+  "packageManager": "pnpm@12.27.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./bootstrap": "./src/gunesis/app.ts"
+  },
+  "files": [
+    "src",
+    "config"
+  ]
+}
