@@ -18,17 +18,22 @@ export class ProgramStarter {
     return [...this.#running.values()];
   }
 
-  start(program: string, options: readonly string[], { folder = dirname(program), environment = {}, seconds }: ProgramSettings = {}): StartedProgram {
+  start(program: string, options: readonly string[], { folder = dirname(program), environment = {}, seconds, window = false, hear }: ProgramSettings = {}): StartedProgram {
     if (this.#stopped) throw new Error('the app is stopping');
     const began = Date.now(), id = ++this.#last, ending = Promise.withResolvers<ProgramResult>();
-    let output = '', late = false, limit: NodeJS.Timeout | undefined;
+    let output = '', line = '', late = false, limit: NodeJS.Timeout | undefined;
     // The line to it is its standard input. Windows closes it if this app crashes, so nothing keeps running unnoticed.
-    const child = spawn(program, options, { cwd: folder, env: { ...process.env, ...environment }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(program, options, { cwd: folder, env: { ...process.env, ...environment }, windowsHide: !window, stdio: ['pipe', 'pipe', 'pipe'] });
     child.stdin.on('error', () => {});
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding('utf8');
       stream.on('data', (text: string) => output = (output + text).slice(-this.#kept));
     }
+    if (hear !== undefined) child.stdout.on('data', (text: string) => {
+      const lines = (line + text).split(/\r?\n/);
+      line = lines.pop()!;
+      for (const one of lines) hear(one);
+    });
     // What a program started can hold on to its output for longer, so the end of the program itself counts too.
     const done = (code: number | null): void => ending.resolve({ code, output, seconds: (Date.now() - began) / 1000, late });
     child.on('error', ending.reject);
@@ -40,6 +45,7 @@ export class ProgramStarter {
       since: new Date(began),
       ended: ending.promise,
       output: () => output,
+      send: (text) => void (child.stdin.writable && child.stdin.write(`${text}\n`)),
       finish: async (patience = this.#patience) => {
         child.stdin.end();
         const force = setTimeout(() => child.kill(), patience * 1000);

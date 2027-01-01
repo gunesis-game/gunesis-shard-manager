@@ -7,4 +7,6 @@ export interface CppProgram {
   readonly sources: readonly string[];
   /** Libraries of Windows that it needs, such as `ws2_32`. */
   readonly libraries?: readonly string[];
+  /** Whether it is a library for another program, such as `rules.dll`. It offers the functions with `__declspec(dllexport)`. */
+  readonly shared?: boolean;
 }

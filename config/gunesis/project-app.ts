@@ -10,7 +10,8 @@ import type { ProjectTest } from './project-test.ts';
  * that takes nothing. Everything that all apps do the same way is done by the shared code in this folder: noticing
  * changes, building, testing, releasing or refusing, telling the other apps, and the page.
  *
- * Every member is optional: leave out what the app does not need. An app without `build` makes no releases.
+ * Every member is optional: leave out what the app does not need. An app without `build` makes no releases, but
+ * can use those of others.
  */
 export interface ProjectApp {
   /** The apps whose releases this one needs, such as `gunesis-core`. */
@@ -23,8 +24,25 @@ export interface ProjectApp {
   readonly quietMinutes?: number;
   /** Fills `place.candidate`. If it throws an error, there is no release, and the page shows its message. */
   build?(place: BuildPlace): Promise<void>;
+  /**
+   * For an app without `build`: called when the releases of all apps in `uses` are here, once after the start and again
+   * for each new one. If it throws an error, the page shows its message.
+   */
+  refreshed?(place: AppPlace): Promise<void>;
   /** The tests of a candidate, the quickest first. Those that are beside the app's files are added by themselves. */
   tests?(): readonly ProjectTest[];
+  /**
+   * What the tests need that is only there while another app runs, such as an address. Each name stands in their
+   * `options` as `{name}`. Called each time before tests run. If it throws an error, the candidate is not refused: it
+   * waits, and is tried again after a while.
+   */
+  prepareTests?(place: AppPlace): Promise<Readonly<Record<string, string>>>;
+  /**
+   * Called once after the start, and each time that something in the app's files has changed and nothing more does for a
+   * second, except in the folders in `ignores`. One call at a time. If it throws an error, the log shows its message, and
+   * it is called again after a minute.
+   */
+  changed?(place: AppPlace): Promise<void>;
   /**
    * Answers a command or query of another app, or a button of `page`. What it returns is sent back as JSON. Another app
    * is answered within a few seconds, so do not wait for long work. Only gets those of the user at this PC.

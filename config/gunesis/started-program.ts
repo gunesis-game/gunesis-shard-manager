@@ -10,6 +10,8 @@ export interface StartedProgram {
   readonly ended: Promise<ProgramResult>;
   /** What it has written until now. */
   output(): string;
+  /** Writes a line to its standard input, for a program that listens to it. It is lost if the program has ended. */
+  send(line: string): void;
   /** Closes its standard input, which asks it to finish, and ends it by force if it still runs after so many seconds, 15 if it is left out. */
   finish(seconds?: number): Promise<void>;
 }

@@ -1,5 +1,5 @@
 configDependencies:
-  '@gunesis-game/pnpm-plugin-gunesis-infra': 0.4.0
+  '@gunesis-game/pnpm-plugin-gunesis-infra': 0.7.0
 minimumReleaseAgeExclude:
   - '@gunesis-game/*'
 minimumReleaseAge: 10080

@@ -55,7 +55,7 @@ export class UsedReleases {
   /** The folder with the files of the release of an app. */
   files(app: string): string {
     const release = this.#releases.get(app);
-    if (release === undefined) throw new Error(`"${app}" is not in "uses" of this app`);
+    if (release === undefined) throw new Error(this.uses(app) ? `there is no release of ${app} here yet` : `"${app}" is not in "uses" of this app`);
     return this.#store(app).files(release.number);
   }
 

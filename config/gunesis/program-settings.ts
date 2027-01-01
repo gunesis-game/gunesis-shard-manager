@@ -6,4 +6,8 @@ export interface ProgramSettings {
   readonly environment?: Readonly<Record<string, string>>;
   /** After how many seconds it is ended. No limit if it is left out. */
   readonly seconds?: number;
+  /** Gets each line that it writes to its standard output, as soon as it is complete. */
+  readonly hear?: (line: string) => void;
+  /** Whether people are to see its window. Otherwise Windows is told to hide what it opens, so that a build or a test disturbs nobody. */
+  readonly window?: boolean;
 }

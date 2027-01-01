@@ -19,11 +19,11 @@ export class TestRunner {
     this.#scratch = scratch;
   }
 
-  async run(tests: readonly PlacedTest[], release: string, signal: AbortSignal, progress: (at: number) => void): Promise<TestResult[]> {
+  async run(tests: readonly PlacedTest[], release: string, values: Readonly<Record<string, string>>, signal: AbortSignal, progress: (at: number) => void): Promise<TestResult[]> {
     const results: TestResult[] = [];
     for (const group of this.#groups(tests)) {
       progress(results.length + 1);
-      results.push(...await Promise.all(group.map((test) => this.#one(test, release, signal))));
+      results.push(...await Promise.all(group.map((test) => this.#one(test, release, values, signal))));
       signal.throwIfAborted();
       if (results.some(({ ok }) => !ok)) break;
     }
@@ -40,14 +40,15 @@ export class TestRunner {
     return groups;
   }
 
-  async #one(test: PlacedTest, release: string, signal: AbortSignal): Promise<TestResult> {
+  async #one(test: PlacedTest, release: string, values: Readonly<Record<string, string>>, signal: AbortSignal): Promise<TestResult> {
     const scratch = join(this.#scratch, String(++this.#count));
     const fill = (text: string): string => text.replaceAll('{release}', release).replaceAll('{here}', test.here).replaceAll('{scratch}', scratch);
+    const option = (text: string): string => Object.entries(values).reduce((filled, [name, value]) => filled.replaceAll(`{${name}}`, () => value), fill(text));
     const began = Date.now();
     let why: string | undefined;
     try {
       await mkdir(scratch, { recursive: true });
-      const { code, output, late } = await this.#programs.run(join(release, test.program), (test.options ?? []).map(fill), { folder: fill(test.folder ?? '{scratch}'), seconds: test.seconds }, signal);
+      const { code, output, late } = await this.#programs.run(join(release, test.program), (test.options ?? []).map(option), { folder: fill(test.folder ?? '{scratch}'), seconds: test.seconds }, signal);
       const missing = (test.says ?? []).filter((text) => !output.includes(text));
       const said = output.trim().split(/\r?\n/).slice(-10).join('\n');
       if (late) why = `it did not end within ${test.seconds} seconds. It wrote:\n${said}`;

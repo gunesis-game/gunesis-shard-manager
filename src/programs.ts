@@ -5,13 +5,13 @@ import type { ChildProcesses } from '../config/child-processes.ts';
  * Whoever reviews the app looks here first.
  */
 export interface Programs extends ChildProcesses<
-  | 'folder:Work/packages/gunesis-game-gcc/ucrt64/bin/g++.exe' // the compiler, and what it starts:
-  | 'folder:Work/packages/gunesis-game-gcc/ucrt64/lib/gcc/x86_64-w64-mingw32/*/cc1plus.exe'
-  | 'folder:Work/packages/gunesis-game-gcc/ucrt64/lib/gcc/x86_64-w64-mingw32/*/collect2.exe'
-  | 'folder:Work/packages/gunesis-game-gcc/ucrt64/bin/as.exe'
-  | 'folder:Work/packages/gunesis-game-gcc/ucrt64/bin/ld.exe'
-  | 'folder:Work/packages/gunesis-game-gcc/ucrt64/x86_64-w64-mingw32/bin/as.exe'
-  | 'folder:Work/packages/gunesis-game-gcc/ucrt64/x86_64-w64-mingw32/bin/ld.exe'
+  | 'folder:Work/packages/gcc/ucrt64/bin/g++.exe' // the compiler, and what it starts:
+  | 'folder:Work/packages/gcc/ucrt64/lib/gcc/x86_64-w64-mingw32/*/cc1plus.exe'
+  | 'folder:Work/packages/gcc/ucrt64/lib/gcc/x86_64-w64-mingw32/*/collect2.exe'
+  | 'folder:Work/packages/gcc/ucrt64/bin/as.exe'
+  | 'folder:Work/packages/gcc/ucrt64/bin/ld.exe'
+  | 'folder:Work/packages/gcc/ucrt64/x86_64-w64-mingw32/bin/as.exe'
+  | 'folder:Work/packages/gcc/ucrt64/x86_64-w64-mingw32/bin/ld.exe'
   | 'folder:Work/candidates/*/files/tests.exe' // the tests that the app has built, before a release, and what they start:
   | 'folder:Work/candidates/*/files/manager.exe'
   | 'folder:Work/candidates/*/files/manager_for_developers.exe'

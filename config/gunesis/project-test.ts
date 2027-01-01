@@ -7,7 +7,7 @@
  *
  * In `options` and `folder`, `{release}` stands for the folder of the candidate, `{here}` for the one of the
  * `tests.json`, or of the app's files for a test of the app itself, and `{scratch}` for an empty one that is removed
- * afterwards.
+ * afterwards. In `options`, `{name}` stands for what `ProjectApp.prepareTests` gives under that name.
  */
 export interface ProjectTest {
   readonly name: string;

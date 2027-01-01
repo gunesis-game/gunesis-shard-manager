@@ -65,10 +65,10 @@ export class CppCompiler {
     }));
     place.signal.throwIfAborted();
     if (problems.length > 0) throw new Error(problems.sort().join('\n\n'));
-    for (const { name, sources, libraries = [] } of programs) {
+    for (const { name, sources, libraries = [], shared = false } of programs) {
       await mkdir(dirname(join(place.candidate, name)), { recursive: true });
       const parts = [...new Set(sources)].map((source) => this.#object(source));
-      await place.run(compiler, [...this.#linking, ...parts, ...libraries.map((library) => `-l${library}`), '-o', join(place.candidate, name)], { folder: objects, environment });
+      await place.run(compiler, [...this.#linking, ...(shared ? ['-shared'] : []), ...parts, ...libraries.map((library) => `-l${library}`), '-o', join(place.candidate, name)], { folder: objects, environment });
     }
     await this.#forget(objects, jobs.map(({ object }) => basename(object)));
   }

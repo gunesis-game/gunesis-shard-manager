@@ -6,7 +6,7 @@ export interface PipelineState {
   /** The number of the release in use. */
   readonly current?: string;
   readonly paused: boolean;
-  /** The candidate that was refused last. The same files would only fail again. */
+  /** The candidate that was refused last. The same files would only fail again, so it is not built again before the next start. */
   readonly refused?: { readonly number: string; readonly what: string; readonly why: string };
   /** The results of the longer tests, by the number of the release. */
   readonly long: Readonly<Record<string, readonly TestResult[]>>;

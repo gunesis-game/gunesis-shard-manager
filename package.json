@@ -1,6 +1,6 @@
 {
   "name": "@gunesis-game/gunesis-shard-manager",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "dependencies": {
     "@gunesis-game/gcc": "16.2.0-1"
   },

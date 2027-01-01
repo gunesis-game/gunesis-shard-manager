@@ -40,10 +40,17 @@ export class PackageFolders {
     const { dependencies = {} } = JSON.parse(readFileSync(manifest, 'utf8')) as { dependencies?: Record<string, string> };
     const pieces = Object.entries(dependencies).filter(([name]) => name.startsWith(`${tool}-`) && /^\d+$/.test(name.slice(tool.length + 1))).sort();
     if (pieces.length === 0) throw new Error(`${tool} does not come in pieces`);
-    const name = tool.replace(/^@/, '').replaceAll(/[^\w-]+/g, '-');
+    // Short, because some programs cannot use a path of more than 259 letters, and Godot's own ones are long.
+    const name = this.#short(tool);
     const target = join(this.#folder, name), partial = `${target}.partial`, from = JSON.stringify(pieces);
     const known = await this.#record.read();
     if (known[name] === from) return target;
+    // What the app no longer needs, or what had another name before.
+    const needed = new Set(Object.keys(this.app().dependencies).map((one) => this.#short(one)));
+    for (const old of Object.keys(known).filter((one) => !needed.has(one))) {
+      await this.#tree.remove(join(this.#folder, old));
+      delete known[old];
+    }
     await this.#tree.empty(partial);
     // Only the package itself can see its dependencies.
     for (const [piece] of pieces) await this.#tree.copy(join(dirname(createRequire(manifest).resolve(`${piece}/package.json`)), 'src'), partial);
@@ -53,6 +60,10 @@ export class PackageFolders {
     await this.#tree.move(partial, target);
     await this.#record.write({ ...known, [name]: from });
     return target;
+  }
+
+  #short(tool: string): string {
+    return tool.replace(/^@[^/]+\//, '');
   }
 
   /** A file that is too large by itself comes in parts, such as `big.lib.part1of3`. */

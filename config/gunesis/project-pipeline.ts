@@ -36,6 +36,10 @@ export class ProjectPipeline {
   readonly #programs: ProgramStarter;
   readonly #collector: TestCollector;
   readonly #runner: TestRunner;
+  /** What the tests need from other apps. */
+  readonly #prepare: () => Promise<Readonly<Record<string, string>>>;
+  /** Tells an app that builds nothing that the releases it uses are here. */
+  readonly #refreshed: () => Promise<void>;
   readonly #contexts: ProjectContexts;
   readonly #record: JsonFile<PipelineState>;
   readonly #log: ProjectLog;
@@ -53,6 +57,8 @@ export class ProjectPipeline {
   #source: readonly Omit<ReleasedFile, 'size'>[] | undefined;
   /** The release whose longer tests were tried, also if they could not run. */
   #tried: string | undefined;
+  /** The releases that an app without a build was told about. */
+  #told: string | undefined;
   #wanted = false;
   #forced = false;
   #working: Promise<void> | undefined;
@@ -72,6 +78,8 @@ export class ProjectPipeline {
     programs: ProgramStarter,
     collector: TestCollector,
     runner: TestRunner,
+    prepare: () => Promise<Readonly<Record<string, string>>>,
+    refreshed: () => Promise<void>,
     contexts: ProjectContexts,
     record: JsonFile<PipelineState>,
     log: ProjectLog,
@@ -88,6 +96,8 @@ export class ProjectPipeline {
     this.#programs = programs;
     this.#collector = collector;
     this.#runner = runner;
+    this.#prepare = prepare;
+    this.#refreshed = refreshed;
     this.#contexts = contexts;
     this.#record = record;
     this.#log = log;
@@ -130,7 +140,8 @@ export class ProjectPipeline {
   }
 
   async start(): Promise<void> {
-    this.#state = await this.#record.read();
+    // What was refused is tried once more: the reason can have been outside the files, such as a PC that was shut down.
+    this.#state = { ...await this.#record.read(), refused: undefined };
     if (this.#state.current !== undefined) this.#release = await this.#store.find(this.#state.current);
     await this.#used.load();
     // What a sudden stop has left.
@@ -198,7 +209,6 @@ export class ProjectPipeline {
   }
 
   async #once(): Promise<void> {
-    if (this.#app.build === undefined) return this.#show('ready', 'Ready');
     const { signal } = this.#stopping;
     for (const app of this.#ask) {
       this.#ask.delete(app);
@@ -206,6 +216,7 @@ export class ProjectPipeline {
     }
     const waiting = this.#used.waiting();
     if (waiting.length > 0) return this.#show('waiting', waiting.join('. '));
+    if (this.#app.build === undefined) return this.#serve();
 
     const files = await this.#mirror.update(), { name, version, dependencies } = this.#packages.app(), from = this.#used.from();
     const number = createHash('sha256').update(JSON.stringify([name, version, Object.entries(dependencies).sort(), Object.entries(from), files.map(({ path, hash }) => [path, hash])])).digest('hex').slice(0, 16);
@@ -219,7 +230,14 @@ export class ProjectPipeline {
     try {
       const made = await this.#build(result);
       if (typeof made === 'string') return await this.#refuse({ number, what: 'The build failed', why: made });
-      const tests = await this.#test(result);
+      let values: Readonly<Record<string, string>>;
+      try {
+        values = await this.#prepare();
+      } catch (error) {
+        this.#stopping.signal.throwIfAborted();
+        return this.#show('waiting', `The tests have to wait: ${(error as Error).message}`);
+      }
+      const tests = await this.#test(result, values);
       if (typeof tests === 'string') return await this.#refuse({ number, what: 'The tests could not start', why: tests });
       const failed = tests.filter(({ ok }) => !ok);
       if (failed.length > 0) return await this.#refuse({ number, what: `${failed.map((test) => `The test "${test.name}"`).join(' and ')} failed`, why: failed.map(({ name: test, why }) => `${test}: ${why}`).join('\n\n') });
@@ -229,6 +247,16 @@ export class ProjectPipeline {
     } finally {
       await this.#tree.remove(candidate).catch(() => {});
     }
+  }
+
+  /** What an app without a build does instead. */
+  async #serve(): Promise<void> {
+    const from = JSON.stringify(this.#used.from());
+    if (this.#told !== from) {
+      await this.#refreshed();
+      this.#told = from;
+    }
+    this.#show('ready', 'Ready');
   }
 
   /** Returns the files of the candidate, or what was wrong. */
@@ -260,7 +288,7 @@ export class ProjectPipeline {
     return files;
   }
 
-  async #test(candidate: string): Promise<TestResult[] | string> {
+  async #test(candidate: string, values: Readonly<Record<string, string>>): Promise<TestResult[] | string> {
     let tests;
     try {
       tests = (await this.#collector.collect(join(this.#folder, 'mirror'))).filter(({ long }) => !long);
@@ -269,7 +297,7 @@ export class ProjectPipeline {
     }
     const began = Date.now();
     this.#show('testing', 'Testing');
-    const results = await this.#runner.run(tests, candidate, this.#stopping.signal, (at) => this.#show('testing', `Testing, ${at} of ${tests.length}`));
+    const results = await this.#runner.run(tests, candidate, values, this.#stopping.signal, (at) => this.#show('testing', `Testing, ${at} of ${tests.length}`));
     for (const { name, ok, seconds } of results) this.#log.line(`${ok ? 'Passed' : 'Failed'}: ${name}, ${seconds.toFixed(1)} s`);
     this.#log.line(`Tested in ${this.#seconds(began)}`);
     return results;
@@ -316,7 +344,7 @@ export class ProjectPipeline {
   async #runLonger({ number }: ReleaseRecord, signal: AbortSignal): Promise<void> {
     try {
       const tests = (await this.#collector.collect(join(this.#folder, 'mirror'))).filter(({ long }) => long);
-      const results = tests.length === 0 ? [] : await this.#runner.run(tests, this.#store.files(number), signal, (at) => this.#show('ready', `Ready. Longer tests, ${at} of ${tests.length}`));
+      const results = tests.length === 0 ? [] : await this.#runner.run(tests, this.#store.files(number), await this.#prepare(), signal, (at) => this.#show('ready', `Ready. Longer tests, ${at} of ${tests.length}`));
       const long = Object.fromEntries([...Object.entries(this.#state.long), [number, results]].slice(-5));
       await this.#remember({ long });
       const failed = results.filter(({ ok }) => !ok);

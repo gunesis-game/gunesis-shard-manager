@@ -6,21 +6,27 @@ import type { ProjectLog } from './project-log.ts';
 /** Says when something in a folder has changed, once nothing more changes for a moment. Windows can lose changes, so it does not say what. */
 export class FolderWatcher {
   readonly #folder: string;
+  /** What changes in folders with these names does not count. */
+  readonly #ignored: readonly string[];
   readonly #quiet: number;
   readonly #log: ProjectLog;
   #watcher: FSWatcher | undefined;
   #timer: NodeJS.Timeout | undefined;
   #stopped = false;
 
-  constructor(folder: string, quiet: number, log: ProjectLog) {
+  constructor(folder: string, ignored: readonly string[], quiet: number, log: ProjectLog) {
     this.#folder = folder;
+    this.#ignored = ignored;
     this.#quiet = quiet;
     this.#log = log;
   }
 
   start(changed: () => void): void {
     if (this.#stopped) return;
-    this.#watcher = watch(this.#folder, { recursive: true }, () => this.#soon(changed));
+    this.#watcher = watch(this.#folder, { recursive: true }, (_, path) => {
+      // Windows leaves the path out when it was too much at once.
+      if (path === null || !path.split(/[\\/]/).some((part) => this.#ignored.includes(part))) this.#soon(changed);
+    });
     this.#watcher.on('error', (error) => {
       this.#log.line(`Watching the files stopped, and starts again: ${error.message}`);
       this.#watcher?.close();
