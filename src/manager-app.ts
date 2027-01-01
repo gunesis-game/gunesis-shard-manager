@@ -19,8 +19,12 @@ export class ManagerApp implements ProjectApp {
   readonly #tree = new FileTree();
   readonly #files = new ManagerFiles(this.#tree);
   readonly #compiler = new CppCompiler(this.#tree);
-  /** One for work, always at the same port, and one for tests, whose folder is emptied before each start. */
-  readonly #keepers = [new ManagerKeeper('work', 47_310, false), new ManagerKeeper('tests', 47_311, true)];
+  /** For work, always at the same port. */
+  readonly #work = new ManagerKeeper('work', 47_310, false);
+  /** For tests. Its folder is emptied before each start. */
+  readonly #tests = new ManagerKeeper('tests', 47_311, true);
+  /** Apps that can test at the same time as others, and so have one for tests of their own. Otherwise one would stop that of the other. */
+  readonly #testsOf = new Map([['gunesis-blender', new ManagerKeeper('tests-of-blender', 47_312, true)]]);
   /** All are part of Windows. */
   readonly #libraries = ['ws2_32', 'secur32', 'crypt32', 'ncrypt', 'bcrypt', 'winmm'];
 
@@ -41,10 +45,10 @@ export class ManagerApp implements ProjectApp {
 
   /**
    * `manager` gives the address of the program, and starts it if it does not run. `stop` ends it. With `{ "tests": true }`
-   * as input both mean the one for tests.
+   * as input both mean the one for the tests of the app that asks.
    */
-  async answer({ kind, name, input }: AppRequest, place: AppPlace): Promise<unknown> {
-    const forTests = typeof input === 'object' && input !== null && 'tests' in input && input.tests === true, keeper = this.#keepers[forTests ? 1 : 0]!;
+  async answer({ kind, name, input, from }: AppRequest, place: AppPlace): Promise<unknown> {
+    const forTests = typeof input === 'object' && input !== null && 'tests' in input && input.tests === true, keeper = forTests ? this.#testsOf.get(from ?? '') ?? this.#tests : this.#work;
     if (kind === 'command' && name === 'manager') return { address: await keeper.address(place) };
     if (kind === 'command' && name === 'stop') {
       await keeper.stop();
@@ -54,7 +58,7 @@ export class ManagerApp implements ProjectApp {
   }
 
   async page(): Promise<readonly PagePart[]> {
-    const parts = this.#keepers.map((keeper) => ({ title: `Manager for ${keeper.name}`, lines: keeper.lines() }));
-    return [{ ...parts[0]!, buttons: [{ label: 'Start', command: 'manager' }, { label: 'Stop', command: 'stop' }] }, parts[1]!];
+    const [work, ...tests] = [this.#work, this.#tests, ...this.#testsOf.values()].map((keeper) => ({ title: `Manager for ${keeper.name}`, lines: keeper.lines() }));
+    return [{ ...work!, buttons: [{ label: 'Start', command: 'manager' }, { label: 'Stop', command: 'stop' }] }, ...tests];
   }
 }

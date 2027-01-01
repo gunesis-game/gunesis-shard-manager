@@ -4,7 +4,7 @@ import type { ProgramSettings } from './program-settings.ts';
 
 /** What `ProjectApp.build` gets. */
 export interface BuildPlace {
-  /** A copy of the app's files as they were when the build started. It does not change during a build. Do not write in it. */
+  /** A copy of the app's files as they were when the build started, or of those in `builds`. It does not change during a build. Do not write in it. */
   readonly files: string;
   /** A folder that stays from one build to the next, for what makes the next one quicker. */
   readonly workspace: string;

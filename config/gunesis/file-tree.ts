@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import type { FileSelection } from './file-selection.ts';
 import type { ReleasedFile } from './released-file.ts';
 
 /**
@@ -31,9 +32,10 @@ export class FileTree {
     return below === '' ? found.sort() : found;
   }
 
-  async describe(folder: string, ignored: readonly string[] = []): Promise<ReleasedFile[]> {
+  /** The others are not even read, because they can be large. */
+  async describe(folder: string, ignored: readonly string[] = [], chosen?: FileSelection): Promise<ReleasedFile[]> {
     const files: ReleasedFile[] = [];
-    for (const path of await this.list(folder, ignored)) files.push({ path, ...await this.#describe(join(folder, path)) });
+    for (const path of await this.list(folder, ignored)) if (chosen?.has(path) ?? true) files.push({ path, ...await this.#describe(join(folder, path)) });
     return files;
   }
 

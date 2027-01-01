@@ -3,29 +3,33 @@ import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import type { SharedUserFiles } from '../shared-user-files.ts';
 import type { UserFilesError } from '../user-files-error.ts';
+import type { FileSelection } from './file-selection.ts';
 import type { JsonFile } from './json-file.ts';
 import type { ReleaseOffer } from './release-offer.ts';
 import type { ReleaseRecord } from './release-record.ts';
 import type { ReleaseStore } from './release-store.ts';
 import type { ReleasedFile } from './released-file.ts';
+import type { Several } from './several.ts';
 
 /** Shares the files of a release with the other apps, when one of them asks. */
 export class ReleaseGiver {
   readonly #shared: SharedUserFiles;
   readonly #store: ReleaseStore;
-  readonly #gives: readonly string[];
+  readonly #gives: FileSelection;
   /** The hashes of the files that were shared for each release, the newest last. */
   readonly #record: JsonFile<{ given: { number: string; hashes: string[] }[] }>;
   /** The other app waits for an answer, and a message only waits some seconds. */
   readonly #patience: number;
+  readonly #several: Several;
   #sharing: { number: string; done: Promise<void> } | undefined;
 
-  constructor(shared: SharedUserFiles, store: ReleaseStore, gives: readonly string[], record: JsonFile<{ given: { number: string; hashes: string[] }[] }>, patience: number) {
+  constructor(shared: SharedUserFiles, store: ReleaseStore, gives: FileSelection, record: JsonFile<{ given: { number: string; hashes: string[] }[] }>, patience: number, several: Several) {
     this.#shared = shared;
     this.#store = store;
     this.#gives = gives;
     this.#record = record;
     this.#patience = patience;
+    this.#several = several;
   }
 
   /** Where a file of an app is shared. The path is calculated from its contents, so a file never replaces another one. */
@@ -36,7 +40,7 @@ export class ReleaseGiver {
   /** Calls `later` when the files are shared, if that takes longer than the other app can wait. */
   async offer(context: Context, release: ReleaseRecord | undefined, later: () => void): Promise<ReleaseOffer> {
     if (release === undefined) return { release: null };
-    const files = release.files.filter(({ path }) => this.#gives.some((given) => given.endsWith('/') ? path.startsWith(given) : path === given));
+    const files = release.files.filter(({ path }) => this.#gives.has(path));
     if (this.#sharing?.number !== release.number) this.#sharing = { number: release.number, done: this.#share(context, release, files) };
     const sharing = this.#sharing;
     // It is tried again when somebody asks again.
@@ -54,13 +58,13 @@ export class ReleaseGiver {
     // Remembered first, so that nothing is forgotten if this stops half way.
     const next = [...given.filter((one) => one.number !== number), { number, hashes }];
     await this.#record.write({ given: next });
-    for (const hash of hashes) {
+    await this.#several.run(hashes, async (hash) => {
       const { path } = files.find((file) => file.hash === hash)!;
       await this.#shared.save(context, this.path(app, hash), join(this.#store.files(number), path)).catch((error: UserFilesError) => {
         // It is there already.
         if (error.reason !== 'changed') throw error;
       });
-    }
+    });
     await this.#clean(context, app, next);
   }
 

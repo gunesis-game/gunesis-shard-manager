@@ -10,6 +10,7 @@ import type { ReleaseGiver } from './release-giver.ts';
 import type { ReleaseOffer } from './release-offer.ts';
 import type { ReleaseRecord } from './release-record.ts';
 import { ReleaseStore } from './release-store.ts';
+import type { Several } from './several.ts';
 
 /** Gets the releases of the apps that this one needs. */
 export class UsedReleases {
@@ -19,19 +20,21 @@ export class UsedReleases {
   readonly #messages: ProjectMessages;
   readonly #shared: SharedUserFiles;
   readonly #giver: ReleaseGiver;
+  readonly #several: Several;
   /** The number of the newest release of each app that is here. */
   readonly #record: JsonFile<Record<string, string>>;
   readonly #releases = new Map<string, ReleaseRecord>();
   /** Why the newest release of an app is not here. */
   readonly #missing = new Map<string, string>();
 
-  constructor(apps: readonly string[], folder: string, tree: FileTree, messages: ProjectMessages, shared: SharedUserFiles, giver: ReleaseGiver, record: JsonFile<Record<string, string>>) {
+  constructor(apps: readonly string[], folder: string, tree: FileTree, messages: ProjectMessages, shared: SharedUserFiles, giver: ReleaseGiver, several: Several, record: JsonFile<Record<string, string>>) {
     this.#apps = apps;
     this.#folder = folder;
     this.#tree = tree;
     this.#messages = messages;
     this.#shared = shared;
     this.#giver = giver;
+    this.#several = several;
     this.#record = record;
   }
 
@@ -114,7 +117,7 @@ export class UsedReleases {
     const store = this.#store(app), partial = join(this.#folder, app, 'partial'), last = this.#releases.get(app);
     if (await store.find(release.number) === undefined) {
       await this.#tree.empty(join(partial, 'files'));
-      for (const { path, size, hash } of release.files) {
+      await this.#several.run(release.files, async ({ path, size, hash }) => {
         const target = join(partial, 'files', path);
         await mkdir(dirname(target), { recursive: true });
         const same = last?.files.find((file) => file.hash === hash);
@@ -122,7 +125,7 @@ export class UsedReleases {
         else if (await this.#shared.fetch(context, this.#giver.path(app, hash), target, size) === undefined) throw new Error(`${path} is not shared`);
         // Everybody on the channel can change what is shared.
         if (await this.#tree.hash(target) !== hash) throw new Error(`${path} is damaged`);
-      }
+      });
       await store.add(partial, release);
     }
     this.#releases.set(app, release);

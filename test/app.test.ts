@@ -123,7 +123,7 @@ test('the programs are built, and the one for work runs while it is needed', asy
     run, command: assert.fail, query: assert.fail,
     log: (text) => log.push(text),
   };
-  const ask = (name: string, input?: unknown) => app.answer({ kind: 'command', name, input, from: undefined }, place);
+  const ask = (name: string, input?: unknown, from?: string) => app.answer({ kind: 'command', name, input, from }, place);
   await assert.rejects(ask('manager'), /no release yet/);
   release = candidate;
   // Two who ask at the same moment get the same one.
@@ -131,6 +131,12 @@ test('the programs are built, and the one for work runs while it is needed', asy
   assert.equal(programs.running().length, 1);
   assert.match(programs.running()[0]!.output(), /who anybody/);
   assert.deepEqual(await ask('manager', { tests: true }), { address: '127.0.0.1:47311' });
+  assert.equal(programs.running().length, 2);
+  // Two apps can test at the same time, and none stops the manager of the other.
+  assert.deepEqual(await ask('manager', { tests: true }, 'gunesis-blender'), { address: '127.0.0.1:47312' });
+  assert.equal(programs.running().length, 3);
+  await ask('stop', { tests: true }, 'gunesis-blender');
+  assert.deepEqual(await ask('manager', { tests: true }, 'gunesis-godot'), { address: '127.0.0.1:47311' });
   assert.equal(programs.running().length, 2);
   assert.match((await app.page()).flatMap(({ lines }) => lines ?? []).join('\n'), /Runs since[^]*Runs since/);
 

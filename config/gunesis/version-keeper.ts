@@ -5,6 +5,7 @@ import type { UserFilesError } from '../user-files-error.ts';
 import type { BackupState } from './backup-state.ts';
 import type { FileHistory } from './file-history.ts';
 import type { FilePlacer } from './file-placer.ts';
+import type { FileSelection } from './file-selection.ts';
 import type { FileState } from './file-state.ts';
 import type { FileTree } from './file-tree.ts';
 import type { FileVersion } from './file-version.ts';
@@ -33,6 +34,8 @@ export class VersionKeeper {
   readonly #store: VersionStore;
   readonly #backup: PrivateBackup;
   readonly #pipeline: ProjectPipeline;
+  /** The files that a release is made from. Nothing tests the others. */
+  readonly #chosen: FileSelection;
   readonly #contexts: ProjectContexts;
   readonly #tree: FileTree;
   readonly #kept: KeptFiles;
@@ -59,7 +62,7 @@ export class VersionKeeper {
   #line = 'Looking for shared versions';
   #problem: string | undefined;
 
-  constructor(app: string, quiet: number, history: FileHistory, placer: FilePlacer, store: VersionStore, backup: PrivateBackup, pipeline: ProjectPipeline, contexts: ProjectContexts, tree: FileTree, kept: KeptFiles, record: JsonFile<VersionState>, beside: string, log: ProjectLog, shared: () => void) {
+  constructor(app: string, quiet: number, history: FileHistory, placer: FilePlacer, store: VersionStore, backup: PrivateBackup, pipeline: ProjectPipeline, chosen: FileSelection, contexts: ProjectContexts, tree: FileTree, kept: KeptFiles, record: JsonFile<VersionState>, beside: string, log: ProjectLog, shared: () => void) {
     this.#app = app;
     this.#quiet = quiet;
     this.#history = history;
@@ -67,6 +70,7 @@ export class VersionKeeper {
     this.#store = store;
     this.#backup = backup;
     this.#pipeline = pipeline;
+    this.#chosen = chosen;
     this.#contexts = contexts;
     this.#tree = tree;
     this.#kept = kept;
@@ -268,7 +272,7 @@ export class VersionKeeper {
     if (this.#newer !== undefined) return `version ${this.#newer.entry.number} has to be taken over first`;
     const { verdict, source, release } = this.#pipeline;
     if (verdict !== 'good') return 'these files have not passed all tests';
-    if (source !== undefined && !this.#same(source, files)) return 'the newest changes are not tested yet';
+    if (source !== undefined && !this.#same(source, files.filter(({ path }) => this.#chosen.has(path)))) return 'the newest changes are not tested yet';
     for (const [app, number] of Object.entries(release?.from ?? {})) {
       if (!await this.#store.has(context, app, number)) return `${app} has not shared yet what this was made with`;
     }

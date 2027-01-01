@@ -11,11 +11,11 @@ import type { StateProducer } from '../state-producer.ts';
 import type { StopContext } from '../stop-context.ts';
 import type { UserFiles } from '../user-files.ts';
 import type { AppNews } from './app-news.ts';
-import { FileExchange } from './file-exchange.ts';
 import { FileHistory } from './file-history.ts';
 import { FileListChecker } from './file-list-checker.ts';
 import { FileMirror } from './file-mirror.ts';
 import { FilePlacer } from './file-placer.ts';
+import { FileSelection } from './file-selection.ts';
 import { FileTree } from './file-tree.ts';
 import { FolderWatcher } from './folder-watcher.ts';
 import { JsonFile } from './json-file.ts';
@@ -71,12 +71,14 @@ export class ProjectRunner {
   readonly #versions: VersionKeeper;
   readonly #place: ProjectPlace;
   readonly #watcher: FolderWatcher;
-  readonly #changed: RepeatedWork;
+  readonly #released: RepeatedWork;
+  /** The release that the app was told about. */
+  #told: string | undefined;
   readonly #ready: Promise<void>;
   readonly #messages: ProjectMessages;
 
   constructor(app: ProjectApp, mount: Mount, incoming: StateConsumer, channel: StateProducer<string>, work: Folder, shared: SharedUserFiles, versions: SharedUserFiles, backup: UserFiles) {
-    const inside = (name: string): string => join(work.path, name), tree = new FileTree();
+    const inside = (name: string): string => join(work.path, name), tree = new FileTree(), chosen = new FileSelection(app.builds), several = new Several(4);
     this.#app = app;
     this.#mount = mount;
     this.#files = inside('files');
@@ -85,30 +87,33 @@ export class ProjectRunner {
     const store = new ReleaseStore(inside('releases'), tree);
     this.#contexts = new ProjectContexts(inside('user'));
     this.#messages = new ProjectMessages(this.#name, incoming, channel, this.#contexts);
-    this.#giver = new ReleaseGiver(shared, store, app.gives ?? [], new JsonFile(inside('given.json'), { given: [] }), 3000);
-    this.#used = new UsedReleases(app.uses ?? [], inside('used'), tree, this.#messages, shared, this.#giver, new JsonFile(inside('used.json'), {}));
+    this.#giver = new ReleaseGiver(shared, store, new FileSelection(app.gives ?? []), new JsonFile(inside('given.json'), { given: [] }), 3000, several);
+    this.#used = new UsedReleases(app.uses ?? [], inside('used'), tree, this.#messages, shared, this.#giver, several, new JsonFile(inside('used.json'), {}));
     this.#pipeline = new ProjectPipeline(
       app, work.path, tree,
-      new FileMirror(tree, this.#files, inside('mirror'), app.ignores ?? [], new JsonFile(inside('mirror.json'), { files: {} })),
+      new FileMirror(tree, this.#files, inside('mirror'), app.ignores ?? [], chosen, new JsonFile(inside('mirror.json'), { files: {} })),
       packages, this.#used, store, this.#programs,
-      new TestCollector(app, tree), new TestRunner(this.#programs, tree, inside('scratch')), async () => await app.prepareTests?.(this.#place) ?? {}, async () => await app.refreshed?.(this.#place),
+      new TestCollector(app, tree), new TestRunner(this.#programs, tree, inside('scratch')), async () => await app.prepareTests?.(this.#place) ?? {},
       this.#contexts, new JsonFile<PipelineState>(inside('state.json'), { paused: false, long: {} }), this.#log,
-      () => void this.#tell(false), () => this.#versions.settle(),
+      () => {
+        void this.#tell(false);
+        this.#tellRelease();
+      },
+      () => this.#versions.settle(),
     );
-    const kept = new KeptFiles(inside('history/files'), tree), checker = new FileListChecker(), patience = new Patience(3, 2000), several = new Several(4), ignored = app.ignores ?? [];
+    const kept = new KeptFiles(inside('history/files'), tree), checker = new FileListChecker(), patience = new Patience(3, 2000), ignored = app.ignores ?? [];
     this.#versions = new VersionKeeper(
       this.#name, (app.quietMinutes ?? 10) * 60_000,
       new FileHistory(this.#files, ignored, inside('history/states'), tree, kept, 7, 5 * 1024 ** 3),
       new FilePlacer(this.#files, ignored, tree, kept, new JsonFile(inside('history/plan.json'), {})),
       new VersionStore(this.#name, versions, kept, checker, new VersionAges(7, 30, 183), patience, several, new JsonFile(inside('history/unused.json'), { since: {} }), 2 * 86_400_000),
       new PrivateBackup(backup, kept, checker, patience, several),
-      this.#pipeline, this.#contexts, tree, kept, new JsonFile(inside('history/versions.json'), { place: '', held: false, conflicts: [] }), inside('theirs'), this.#log,
+      this.#pipeline, chosen, this.#contexts, tree, kept, new JsonFile(inside('history/versions.json'), { place: '', held: false, conflicts: [] }), inside('theirs'), this.#log,
       () => void this.#tellVersion(),
     );
-    this.#place = new ProjectPlace(this.#files, inside('kept'), this.#programs, this.#pipeline, store, this.#used, packages,
-      new FileExchange(this.#name, shared, this.#files, inside('exchange'), tree, checker, patience, several, new JsonFile(inside('exchange.json'), { given: [], saved: [] })), this.#messages, this.#contexts, this.#log);
+    this.#place = new ProjectPlace(this.#files, inside('kept'), this.#programs, this.#pipeline, store, packages, this.#messages, this.#contexts, this.#log);
     this.#watcher = new FolderWatcher(this.#files, ignored, 1000, this.#log);
-    this.#changed = new RepeatedWork(async () => await app.changed?.(this.#place), 60_000, (error) => this.#log.line(`What changed could not be used: ${error.message}`));
+    this.#released = new RepeatedWork(async () => await app.released?.(this.#place), 60_000, (error) => this.#log.line(`The release could not be used: ${error.message}`));
     this.#ready = this.#start(work.path, tree);
     // Every request waits for this, and then gets the error.
     this.#ready.catch((error) => this.#log.line(`The app could not start: ${(error as Error).stack}`));
@@ -130,7 +135,7 @@ export class ProjectRunner {
 
   async stop(context: StopContext): Promise<void> {
     this.#watcher.stop();
-    this.#changed.stop();
+    this.#released.stop();
     this.#stopping.abort(new Error('the app is stopping'));
     const news: AppNews = { status: { kind: 'closed', line: 'Closed' }, release: this.#pipeline.release?.number, address: this.#mount.pathUrl.href, asks: false };
     // Some seconds are left for what follows the end of the programs.
@@ -145,11 +150,18 @@ export class ProjectRunner {
     this.#watcher.start(() => {
       this.#versions.changed();
       if (this.#app.build !== undefined) this.#pipeline.look();
-      this.#changed.start();
     });
     await this.#pipeline.start();
-    this.#changed.start();
+    // The last one can be used while the next one is built.
+    this.#tellRelease();
     void this.#tell(true);
+  }
+
+  #tellRelease(): void {
+    const number = this.#pipeline.release?.number;
+    if (number === undefined || number === this.#told) return;
+    this.#told = number;
+    this.#released.start();
   }
 
   /** Tells the others what this app is doing. They look for a new release by themselves then. */

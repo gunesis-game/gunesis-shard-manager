@@ -14,6 +14,7 @@ export class PackageFolders {
   readonly #tree: FileTree;
   /** Which packages each folder was put together from. */
   readonly #record: JsonFile<Record<string, string>>;
+  #turn: Promise<unknown> = Promise.resolve();
 
   constructor(manifest: string, folder: string, tree: FileTree, record: JsonFile<Record<string, string>>) {
     this.#manifest = manifest;
@@ -33,7 +34,14 @@ export class PackageFolders {
   }
 
   /** Puts together the pieces of a package, which are its dependencies with its own name and a number. pnpm installed them. */
-  async joined(tool: string): Promise<string> {
+  joined(tool: string): Promise<string> {
+    // One at a time: a build and the app itself can ask for the same one.
+    const done = this.#turn.then(() => this.#join(tool));
+    this.#turn = done.catch(() => {});
+    return done;
+  }
+
+  async #join(tool: string): Promise<string> {
     const version = this.app().dependencies[tool];
     if (version === undefined) throw new Error(`${tool} is not in the dependencies`);
     const manifest = join(this.find(tool), 'package.json');

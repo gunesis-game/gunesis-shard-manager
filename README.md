@@ -23,7 +23,7 @@ It starts with a change in the app's folder, or with a new release of `gunesis-c
 
 | Command | Input | Answer |
 |---|---|---|
-| `manager` | `{ "tests": true }` for one of its own for tests, or nothing | `{ "address": "127.0.0.1:47310" }`. It is started if it does not run. |
+| `manager` | `{ "tests": true }` for one for tests, or nothing. `gunesis-blender` has one for tests of its own, because it can test at the same time as others. | `{ "address": "127.0.0.1:47310" }`. It is started if it does not run. |
 | `stop` | The same | Ends it, and its servers. They lose nothing. |
 
 The one for tests begins with an empty folder each time that it is started this way. Each ends by itself when no server has run and nobody was connected for three minutes, because the app cannot be updated while one of its programs runs. After a crash it is started again.
